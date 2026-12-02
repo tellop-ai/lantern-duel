@@ -54,6 +54,18 @@ function project(list) {
   return root;
 }
 
+const LINKS_REFUSED = 'this folder refuses new links, as the box Tellop runs checks in does; this case runs where links can be made';
+
+function linkMade(target, at) {
+  try {
+    symlinkSync(target, at);
+    return true;
+  } catch (error) {
+    if (error?.code === 'EPERM') return false;
+    throw error;
+  }
+}
+
 test('the limits and the test money are the ones Tellop reads by', () => {
   assert.equal(OUTSIDE_CONTRACTS_FILE, 'stellar/outside-contracts.json');
   assert.equal(OUTSIDE_CONTRACTS_MOST, 16);
@@ -74,17 +86,21 @@ test('a listed name answers its address; a name the list does not hold, or no li
   assert.deepEqual(await loadOutsideContract('price-feed', path.join(scratch, 'no-such-folder')), { listed: false, reason: 'not-listed' });
 });
 
-test('a link, a second name, a folder, a pipe and an oversize file each refuse with their own reason', async () => {
+test('a linked list file and a linked stellar folder each refuse as a link', async (t) => {
   const good = project({ 'price-feed': PRICES });
+  assert.deepEqual(await loadOutsideContract('price-feed', good), { listed: true, contractId: PRICES });
   const atName = project();
-  symlinkSync(path.join(good, OUTSIDE_CONTRACTS_FILE), path.join(atName, OUTSIDE_CONTRACTS_FILE));
+  if (!linkMade(path.join(good, OUTSIDE_CONTRACTS_FILE), path.join(atName, OUTSIDE_CONTRACTS_FILE))) return t.skip(LINKS_REFUSED);
   assert.deepEqual(await loadOutsideContract('price-feed', atName), { listed: false, reason: 'link' });
 
   const linkedFolder = path.join(scratch, 'linked-folder');
   mkdirSync(path.join(linkedFolder, 'contracts'), { recursive: true });
-  symlinkSync(path.join(good, 'stellar'), path.join(linkedFolder, 'stellar'));
+  assert.equal(linkMade(path.join(good, 'stellar'), path.join(linkedFolder, 'stellar')), true);
   assert.deepEqual(await loadOutsideContract('price-feed', linkedFolder), { listed: false, reason: 'link' });
+});
 
+test('a second name, a folder, a pipe and an oversize file each refuse with their own reason', async () => {
+  const good = project({ 'price-feed': PRICES });
   const second = project();
   linkSync(path.join(good, OUTSIDE_CONTRACTS_FILE), path.join(second, OUTSIDE_CONTRACTS_FILE));
   assert.deepEqual(await loadOutsideContract('price-feed', second), { listed: false, reason: 'link' });

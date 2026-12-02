@@ -156,6 +156,18 @@ function project(name) {
   return root;
 }
 
+const LINKS_REFUSED = 'this folder refuses new links, as the box Tellop runs checks in does; this case runs where links can be made';
+
+function linkMade(target, at) {
+  try {
+    symlinkSync(target, at);
+    return true;
+  } catch (error) {
+    if (error?.code === 'EPERM') return false;
+    throw error;
+  }
+}
+
 test("a contract's record on disk is read and checked like its contents", async () => {
   const root = project('published');
   writeFileSync(path.join(root, 'stellar', 'contracts', 'counter.json'), `${JSON.stringify(record(), null, 2)}\n`);
@@ -171,13 +183,18 @@ test("a contract's record on disk is read and checked like its contents", async 
   mkdirSync(path.join(folder, 'stellar', 'contracts', 'counter.json'));
   assert.deepEqual(await loadContractRecord('counter', folder), { published: false, reason: 'missing' });
 
-  const linked = project('linked');
-  symlinkSync(path.join(root, 'stellar', 'contracts', 'counter.json'), path.join(linked, 'stellar', 'contracts', 'counter.json'));
-  assert.deepEqual(await loadContractRecord('counter', linked), { published: false, reason: 'missing' });
-
   const huge = project('huge');
   writeFileSync(path.join(huge, 'stellar', 'contracts', 'counter.json'), ' '.repeat(MAX_FILE_BYTES + 1));
   assert.deepEqual(await loadContractRecord('counter', huge), { published: false, reason: 'too-large' });
+});
+
+test("a contract's record reached through a link reads as missing", async (t) => {
+  const root = project('link-target');
+  writeFileSync(path.join(root, 'stellar', 'contracts', 'counter.json'), `${JSON.stringify(record(), null, 2)}\n`);
+  assert.deepEqual(await loadContractRecord('counter', root), { published: true, ...record() });
+  const linked = project('linked');
+  if (!linkMade(path.join(root, 'stellar', 'contracts', 'counter.json'), path.join(linked, 'stellar', 'contracts', 'counter.json'))) return t.skip(LINKS_REFUSED);
+  assert.deepEqual(await loadContractRecord('counter', linked), { published: false, reason: 'missing' });
 });
 
 test('a name no contract folder can have reads nothing, even where a good record sits', async () => {

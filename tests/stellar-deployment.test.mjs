@@ -151,6 +151,18 @@ function project(name) {
   return root;
 }
 
+const LINKS_REFUSED = 'this folder refuses new links, as the box Tellop runs checks in does; this case runs where links can be made';
+
+function linkMade(target, at) {
+  try {
+    symlinkSync(target, at);
+    return true;
+  } catch (error) {
+    if (error?.code === 'EPERM') return false;
+    throw error;
+  }
+}
+
 test('a project that has not published has no deployment file: "not published yet"', async () => {
   assert.equal(DEPLOYMENT_FILE, 'stellar/deployment.json');
   assert.deepEqual(await loadDeployment(project('fresh')), { published: false, reason: 'missing' });
@@ -170,13 +182,18 @@ test('the deployment file on disk is read and checked like its contents', async 
   mkdirSync(path.join(folder, DEPLOYMENT_FILE));
   assert.deepEqual(await loadDeployment(folder), { published: false, reason: 'missing' });
 
-  const linked = project('linked');
-  symlinkSync(path.join(root, DEPLOYMENT_FILE), path.join(linked, DEPLOYMENT_FILE));
-  assert.deepEqual(await loadDeployment(linked), { published: false, reason: 'missing' });
-
   const huge = project('huge');
   writeFileSync(path.join(huge, DEPLOYMENT_FILE), ' '.repeat(MAX_FILE_BYTES + 1));
   assert.deepEqual(await loadDeployment(huge), { published: false, reason: 'too-large' });
+});
+
+test('a deployment file reached through a link reads as missing', async (t) => {
+  const root = project('link-target');
+  writeFileSync(path.join(root, DEPLOYMENT_FILE), `${JSON.stringify(deployment(), null, 2)}\n`);
+  assert.deepEqual(await loadDeployment(root), { published: true, ...deployment() });
+  const linked = project('linked');
+  if (!linkMade(path.join(root, DEPLOYMENT_FILE), path.join(linked, DEPLOYMENT_FILE))) return t.skip(LINKS_REFUSED);
+  assert.deepEqual(await loadDeployment(linked), { published: false, reason: 'missing' });
 });
 
 test('the settings file on disk is read and checked like its contents', async () => {
